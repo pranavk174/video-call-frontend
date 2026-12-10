@@ -19,13 +19,55 @@ const nextConfig = {
   async rewrites() {
     return [
       { source: "/socket.io/", destination: `${BACKEND_URL}/socket.io/` },
-      { source: "/socket.io/:path*", destination: `${BACKEND_URL}/socket.io/:path*` },
+      {
+        source: "/socket.io/:path*",
+        destination: `${BACKEND_URL}/socket.io/:path*`,
+      },
     ];
+  },
+
+  images: {
+    remotePatterns: [
+      {
+        protocol: "http",
+        hostname: "res.cloudinary.com",
+      },
+      {
+        protocol: "https",
+        hostname: "i.pravatar.cc",
+      },
+      {
+        protocol: "https",
+        hostname: "res.cloudinary.com",
+      },
+      {
+        protocol: "https",
+        hostname: "picsum.photos",
+      },
+      {
+        protocol: "https",
+        hostname: "api.dicebear.com",
+      },
+      {
+        protocol: "https",
+        hostname: "images.rawpixel.com",
+      },
+      {
+        protocol: "https",
+        hostname: "cdn.pixabay.com",
+      },
+    ],
   },
 
   // Next.js ko batao ki project ka root yahi folder hai
   turbopack: {
     root: import.meta.dirname,
+    // Tailwind CSS ko CSS files process karne do
+    rules: {
+      "*.css": {
+        loaders: ["@tailwindcss/turbopack"],
+      },
+    },
   },
 };
 

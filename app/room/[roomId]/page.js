@@ -18,7 +18,7 @@
 //   - Socket (server) se connection toota -> Socket.io khud reconnect karta hai,
 //     hum dobara room join karte hain aur call nayi ban jaati hai
 // =============================================================
-
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { io } from "socket.io-client";
@@ -35,17 +35,24 @@ const ICE_CONFIG = {
   ],
 };
 
-// TURN server (optional): jab dono device alag network par hon aur direct connect na ho,
-// tab video TURN server ke through jaata hai. .env.local me set karo.
-if (process.env.NEXT_PUBLIC_TURN_URL) {
+// TURN server: jab dono device ALAG network par hon (jaise Jio vs Airtel, ya mobile data vs WiFi)
+// aur direct connect na ho paaye, tab video TURN server ke through jaata hai.
+// .env.local me set karo. Ek se zyada URL comma (,) laga ke de sakte ho.
+console.log(process.env.NEXT_PUBLIC_TURN_URL, "urlllllssss");
+const TURN_URLS = (process.env.NEXT_PUBLIC_TURN_URL || "")
+  .split(",")
+  .map((url) => url.trim())
+  .filter((url) => url !== "");
+
+const HAS_TURN = TURN_URLS.length > 0;
+
+if (HAS_TURN) {
   ICE_CONFIG.iceServers.push({
-    urls: process.env.NEXT_PUBLIC_TURN_URL,
+    urls: TURN_URLS,
     username: process.env.NEXT_PUBLIC_TURN_USERNAME,
     credential: process.env.NEXT_PUBLIC_TURN_PASSWORD,
   });
 }
-
-console.log(process.env.NEXT_PUBLIC_TURN_URL, "urlllllssss");
 
 // Har browser tab ka ek fixed userId (reconnect par server isse pehchaanta hai)
 function getUserId() {
@@ -84,6 +91,7 @@ export default function RoomPage() {
   const [remoteName, setRemoteName] = useState("");
   const [remoteMicOn, setRemoteMicOn] = useState(true);
   const [remoteCamOn, setRemoteCamOn] = useState(true);
+  const [isCreator, setIsCreator] = useState(false); // kya hum hi ne room banaya (host)?
 
   // Page khulte hi call start karo, page band hone par sab saaf karo
   useEffect(() => {
@@ -178,6 +186,11 @@ export default function RoomPage() {
     socket.on("room-full", () => {
       setError("Yeh room full hai (ek room me sirf 2 log).");
       cleanup();
+    });
+
+    // Server ne bataya ki hum creator (host) hain ya joiner
+    socket.on("joined", ({ isCreator }) => {
+      setIsCreator(isCreator);
     });
 
     // Neeche wale events ko runInOrder me chalate hain taaki ek message
@@ -337,6 +350,7 @@ export default function RoomPage() {
       setRemoteConnected(true);
       setStatus("Connected ✅");
       sendMediaState(); // dusre ko batao ki hum mute hain ya nahi
+      showConnectionType(); // video direct ja raha hai ya TURN se, yeh dikhao
     } else if (state === "disconnected") {
       // Internet thoda weak hua. 3 second wait karo, shayad khud theek ho jaye
       setStatus("Connection weak hai... reconnect kar rahe hain 🔄");
@@ -348,8 +362,51 @@ export default function RoomPage() {
         }
       }, 3000);
     } else if (state === "failed") {
-      setStatus("Connection fail hua... dobara jod rahe hain 🔄");
+      if (HAS_TURN) {
+        setStatus("Connection fail hua... dobara jod rahe hain 🔄");
+      } else {
+        // Bina TURN ke alag-alag network wale users aksar connect nahi ho paate
+        setStatus(
+          "Connection fail hua ❌ Alag network ke liye TURN server chahiye (.env.local)",
+        );
+      }
       restartIce();
+    }
+  }
+
+  // Check karo ki video kis raaste se ja raha hai:
+  //   "host" / "srflx" = seedha dusre device tak (direct, peer-to-peer)
+  //   "relay"          = TURN server ke through
+  async function showConnectionType() {
+    const peer = peerRef.current;
+    if (!peer) return;
+
+    const stats = await peer.getStats();
+    let selectedPair = null;
+
+    // Stats me se woh "candidate-pair" dhoondo jo abhi use ho raha hai
+    stats.forEach((report) => {
+      if (report.type === "transport" && report.selectedCandidatePairId) {
+        selectedPair = stats.get(report.selectedCandidatePairId);
+      }
+    });
+    if (!selectedPair) return;
+
+    const local = stats.get(selectedPair.localCandidateId);
+    const remote = stats.get(selectedPair.remoteCandidateId);
+    const viaTurn =
+      local?.candidateType === "relay" || remote?.candidateType === "relay";
+
+    console.log(
+      "Connection type:",
+      local?.candidateType,
+      "->",
+      remote?.candidateType,
+    );
+    if (peer === peerRef.current && peer.connectionState === "connected") {
+      setStatus(
+        viaTurn ? "Connected ✅ (TURN server se)" : "Connected ✅ (direct)",
+      );
     }
   }
 
@@ -459,12 +516,26 @@ export default function RoomPage() {
   // =============================================================
   //  UI
   // =============================================================
+  // Baar-baar use hone wali Tailwind classes
+  const placeholderClass = `absolute inset-0 flex items-center justify-center p-2.5 text-center bg-slate-800 text-slate-400 ${!isCreator && "opacity-0"}`;
+  const nameTagClass =
+    "absolute left-2.5 bottom-2.5 rounded-md bg-black/60 px-2.5 py-1 text-[13px]";
+  const ctrlClass = "rounded-full px-5 py-3 text-[15px]";
+  // Mic/camera band ho toh button orange, warna normal grey
+  const toggleClass = (on) =>
+    on
+      ? `${ctrlClass} bg-slate-700 text-white hover:bg-slate-600`
+      : `${ctrlClass} bg-amber-500 text-[#111]`;
+
   if (error) {
     return (
-      <main className="home">
-        <div className="card">
-          <h2>⚠️ {error}</h2>
-          <button className="btn-primary" onClick={() => router.push("/")}>
+      <main className="flex min-h-screen items-center justify-center p-5">
+        <div className="flex w-full max-w-[400px] flex-col gap-3 rounded-2xl bg-slate-800 p-8 shadow-[0_10px_30px_rgba(0,0,0,0.4)]">
+          <h2 className="text-lg leading-normal">⚠️ {error}</h2>
+          <button
+            className="mt-2 rounded-lg bg-blue-600 p-3 text-base font-semibold text-white hover:bg-blue-700"
+            onClick={() => router.push("/")}
+          >
             Home par jao
           </button>
         </div>
@@ -473,24 +544,55 @@ export default function RoomPage() {
   }
 
   return (
-    <main className="room">
-      <header className="topbar">
+    <main className="flex h-screen flex-col">
+      <header className="flex flex-wrap items-center justify-between gap-2 bg-slate-800 px-5 py-3">
         <div>
           Room: <b>{roomId}</b>{" "}
-          <button className="btn-small" onClick={copyRoomId}>
+          <button
+            className="ml-1.5 rounded-md bg-slate-700 px-2.5 py-1 text-xs text-white"
+            onClick={copyRoomId}
+          >
             Copy
-          </button>
+          </button>{" "}
+          {/* Role tag: Host (creator) ya Joiner */}
+          <span
+            className={`ml-1.5 inline-block rounded-full px-2.5 py-[3px] text-xs ${
+              isCreator
+                ? "bg-yellow-400 font-semibold text-[#111]"
+                : "bg-slate-700 text-slate-300"
+            }`}
+          >
+            {isCreator ? "👑 Host (Creator)" : "Joiner"}
+          </span>
         </div>
-        <div className="status">{status}</div>
+        {isCreator && <div className="text-sm text-yellow-400">{status}</div>}
       </header>
 
-      <section className="videos">
-        {/* Dusre user ka video (bada) */}
-        <div className="video-box remote">
-          <video ref={remoteVideoRef} autoPlay playsInline />
+      <section className="relative flex-1 overflow-hidden p-4">
+        {/* Dusre user ka video (bada, poori jagah lega) */}
+        <div
+          className={`  relative h-full w-full overflow-hidden rounded-xl bg-black`}
+        >
+          <video
+            ref={remoteVideoRef}
+            autoPlay
+            playsInline
+            className={` ${!isCreator && "opacity-0 invisible"}  h-full w-full object-cover`}
+          />
 
-          {(!remoteConnected || !remoteCamOn) && (
-            <div className="placeholder">
+          {!isCreator && (
+            <div className="size-full absolute inset-0 flex justify-center items-center">
+              <Image
+                height={300}
+                width={300}
+                alt="user"
+                src="https://images.rawpixel.com/image_png_800/cHJpdmF0ZS9sci9pbWFnZXMvd2Vic2l0ZS8yMDI0LTA5L3Jhd3BpeGVsb2ZmaWNlNV9zaW1wbGVfbWluaW1hbGlzdGljX2JsYWNrX2FuZF93aGl0ZV9pY29uX29mX2FfdV85MTU4MGM0Yi0yZDI3LTRjY2MtYWZhMC1mODFlOTNlNzhhOGUucG5n.png"
+              />
+            </div>
+          )}
+
+          {isCreator && (!remoteConnected || !remoteCamOn) && (
+            <div className={placeholderClass}>
               {remoteConnected
                 ? `📷 ${remoteName} ne camera band kiya hai`
                 : "⏳ Dusre user ka wait kar rahe hain..."}
@@ -498,31 +600,45 @@ export default function RoomPage() {
           )}
 
           {remoteConnected && (
-            <div className="name-tag">
+            <div className={nameTagClass}>
               {remoteName} {!remoteMicOn && "🔇"}
             </div>
           )}
         </div>
 
-        {/* Apna video (chhota, kone me) */}
-        <div className="video-box local">
+        {/* Apna video (chhota, neeche right kone me). Mobile par chhota aur lamba */}
+        <div
+          className={`  ${!isCreator && "opacity-0"} absolute right-6 bottom-6 h-40 w-[120px] overflow-hidden rounded-xl border-2 border-slate-700 bg-black sm:right-7 sm:bottom-7 sm:h-[150px] sm:w-[220px]`}
+        >
           {/* muted: apni hi awaaz khud ko sunai na de (echo na ho) */}
-          <video ref={localVideoRef} autoPlay playsInline muted />
-          {!camOn && <div className="placeholder">📷 Camera off</div>}
-          <div className="name-tag">You {!micOn && "🔇"}</div>
+          {/* -scale-x-100: apna video mirror jaisa dikhe */}
+          <video
+            ref={localVideoRef}
+            autoPlay
+            playsInline
+            muted
+            className="h-full w-full -scale-x-100 object-cover"
+          />
+          {!camOn && <div className={placeholderClass}>📷 Camera off</div>}
+          <div className={nameTagClass}>You {!micOn && "🔇"}</div>
         </div>
       </section>
 
-      <footer className="controls">
-        <button className={micOn ? "ctrl" : "ctrl off"} onClick={toggleMic}>
+      <footer className="flex flex-wrap justify-center gap-3 bg-slate-800 p-4">
+        <button className={toggleClass(micOn)} onClick={toggleMic}>
           {micOn ? "🎤 Mute" : "🔇 Unmute"}
         </button>
 
-        <button className={camOn ? "ctrl" : "ctrl off"} onClick={toggleCamera}>
-          {camOn ? "📷 Camera Off" : "🚫 Camera On"}
-        </button>
+        {isCreator && (
+          <button className={toggleClass(camOn)} onClick={toggleCamera}>
+            {camOn ? "📷 Camera Off" : "🚫 Camera On"}
+          </button>
+        )}
 
-        <button className="ctrl end" onClick={endCall}>
+        <button
+          className={`${ctrlClass} bg-red-600 text-white hover:bg-red-700`}
+          onClick={endCall}
+        >
           📞 End Call
         </button>
       </footer>
