@@ -35,17 +35,24 @@ const ICE_CONFIG = {
   ],
 };
 
-// TURN server (optional): jab dono device alag network par hon aur direct connect na ho,
-// tab video TURN server ke through jaata hai. .env.local me set karo.
-if (process.env.NEXT_PUBLIC_TURN_URL) {
+// TURN server: jab dono device ALAG network par hon (jaise Jio vs Airtel, ya mobile data vs WiFi)
+// aur direct connect na ho paaye, tab video TURN server ke through jaata hai.
+// .env.local me set karo. Ek se zyada URL comma (,) laga ke de sakte ho.
+console.log(process.env.NEXT_PUBLIC_TURN_URL, "urlllllssss");
+const TURN_URLS = (process.env.NEXT_PUBLIC_TURN_URL || "")
+  .split(",")
+  .map((url) => url.trim())
+  .filter((url) => url !== "");
+
+const HAS_TURN = TURN_URLS.length > 0;
+
+if (HAS_TURN) {
   ICE_CONFIG.iceServers.push({
-    urls: process.env.NEXT_PUBLIC_TURN_URL,
+    urls: TURN_URLS,
     username: process.env.NEXT_PUBLIC_TURN_USERNAME,
     credential: process.env.NEXT_PUBLIC_TURN_PASSWORD,
   });
 }
-
-console.log(process.env.NEXT_PUBLIC_TURN_URL, "urlllllssss");
 
 // Har browser tab ka ek fixed userId (reconnect par server isse pehchaanta hai)
 function getUserId() {
@@ -337,6 +344,7 @@ export default function RoomPage() {
       setRemoteConnected(true);
       setStatus("Connected ✅");
       sendMediaState(); // dusre ko batao ki hum mute hain ya nahi
+      showConnectionType(); // video direct ja raha hai ya TURN se, yeh dikhao
     } else if (state === "disconnected") {
       // Internet thoda weak hua. 3 second wait karo, shayad khud theek ho jaye
       setStatus("Connection weak hai... reconnect kar rahe hain 🔄");
@@ -348,8 +356,51 @@ export default function RoomPage() {
         }
       }, 3000);
     } else if (state === "failed") {
-      setStatus("Connection fail hua... dobara jod rahe hain 🔄");
+      if (HAS_TURN) {
+        setStatus("Connection fail hua... dobara jod rahe hain 🔄");
+      } else {
+        // Bina TURN ke alag-alag network wale users aksar connect nahi ho paate
+        setStatus(
+          "Connection fail hua ❌ Alag network ke liye TURN server chahiye (.env.local)",
+        );
+      }
       restartIce();
+    }
+  }
+
+  // Check karo ki video kis raaste se ja raha hai:
+  //   "host" / "srflx" = seedha dusre device tak (direct, peer-to-peer)
+  //   "relay"          = TURN server ke through
+  async function showConnectionType() {
+    const peer = peerRef.current;
+    if (!peer) return;
+
+    const stats = await peer.getStats();
+    let selectedPair = null;
+
+    // Stats me se woh "candidate-pair" dhoondo jo abhi use ho raha hai
+    stats.forEach((report) => {
+      if (report.type === "transport" && report.selectedCandidatePairId) {
+        selectedPair = stats.get(report.selectedCandidatePairId);
+      }
+    });
+    if (!selectedPair) return;
+
+    const local = stats.get(selectedPair.localCandidateId);
+    const remote = stats.get(selectedPair.remoteCandidateId);
+    const viaTurn =
+      local?.candidateType === "relay" || remote?.candidateType === "relay";
+
+    console.log(
+      "Connection type:",
+      local?.candidateType,
+      "->",
+      remote?.candidateType,
+    );
+    if (peer === peerRef.current && peer.connectionState === "connected") {
+      setStatus(
+        viaTurn ? "Connected ✅ (TURN server se)" : "Connected ✅ (direct)",
+      );
     }
   }
 
