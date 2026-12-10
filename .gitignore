@@ -1,0 +1,32 @@
+# Dependencies (npm install / pnpm install se dobara ban jaate hain)
+node_modules/
+.pnp
+.pnp.*
+
+# Next.js build output
+.next/
+out/
+build/
+
+# Environment files (apni settings, GitHub par mat daalo)
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Misc
+*.tsbuildinfo
+next-env.d.ts
+.vercel
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
