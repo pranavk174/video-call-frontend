@@ -45,6 +45,8 @@ if (process.env.NEXT_PUBLIC_TURN_URL) {
   });
 }
 
+console.log(process.env.NEXT_PUBLIC_TURN_URL, "urlllllssss");
+
 // Har browser tab ka ek fixed userId (reconnect par server isse pehchaanta hai)
 function getUserId() {
   let id = sessionStorage.getItem("userId");
