@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "setup": "pnpm i && pnpm run dev"
   },
   "dependencies": {
     "next": "^16.5.1",
